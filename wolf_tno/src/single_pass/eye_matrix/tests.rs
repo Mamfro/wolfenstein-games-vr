@@ -23,6 +23,29 @@ fn the_right_unprojection_takes_the_right_eyes_pixels_to_the_world() {
     }
 }
 
+#[test]
+fn the_eye_matrix_from_the_eyes_projections_is_the_measured_one_and_puts_the_right_eye_to_the_right() {
+    let view = [[0.8, 0.0, -0.6, 3.0], [0.0, 1.0, 0.0, -2.0], [0.6, 0.0, 0.8, 5.0], [0.0, 0.0, 0.0, 1.0]];
+    let shift = |x: f64| [[1.0, 0.0, 0.0, -x], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    let (p_left, p_right) = (frustum(-0.14, 0.09, -0.13, 0.095, 0.1, 1000.0), frustum(-0.09, 0.14, -0.13, 0.095, 0.1, 1000.0));
+    let left = multiply(&p_left, &multiply(&shift(-0.032), &view));
+    let right = multiply(&p_right, &multiply(&shift(0.032), &view));
+    let measured = multiply(&right, &invert(&left).unwrap());
+    let flat = |m: &M| -> [f32; 16] { std::array::from_fn(|i| m[i / 4][i % 4] as f32) };
+    let from = widen(&from_projections(&flat(&p_left), &flat(&p_right), 0.064).unwrap());
+    let scale = measured.iter().flatten().fold(0.0f64, |s, v| s.max(v.abs()));
+    for (a, b) in from.iter().flatten().zip(measured.iter().flatten()) {
+        assert!((a - b).abs() < 1e-5 * scale, "{from:?} against {measured:?}");
+    }
+    // The right eye's unprojection looks from 0.064 to the right of the left eye's.
+    let left_unprojection = narrow(&invert(&multiply(&TO_WINDOW, &left)).unwrap());
+    let right_unprojection = right_unprojection(&narrow(&from), &left_unprojection).unwrap();
+    let (a, b) = (eye_of(&left_unprojection).unwrap(), eye_of(&right_unprojection).unwrap());
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let along: f64 = right_of(&left_unprojection).unwrap().iter().zip(d).map(|(r, d)| r * d).sum();
+    assert!((along - 0.064).abs() < 1e-3, "{d:?}: {along}");
+}
+
 /// An off-centre perspective projection (GL convention) by rows.
 fn frustum(left: f64, right: f64, bottom: f64, top: f64, near: f64, far: f64) -> M {
     [

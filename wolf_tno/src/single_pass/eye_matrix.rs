@@ -84,6 +84,39 @@ pub fn right_unprojection(e: &Rows, left: &Rows) -> Option<Rows> {
     out.iter().flatten().all(|v| v.is_finite()).then_some(out)
 }
 
+/// The eye matrix from the eyes' own projections (`left`, `right`: GL convention, by rows, as the
+/// engine's frustum maker writes them) and their distance `apart` (the right eye that far along the
+/// left eye's x axis): `E = P_right · S · P_left⁻¹`, `S` the left eye's view space moved into the
+/// right eye's. Two-pass stereo draws nothing to measure it from ([`crate::decals`]).
+pub fn from_projections(left: &[f32; 16], right: &[f32; 16], apart: f32) -> Option<Rows> {
+    let rows = |m: &[f32; 16]| -> M { std::array::from_fn(|i| std::array::from_fn(|k| f64::from(m[i * 4 + k]))) };
+    let shift: M = [[1.0, 0.0, 0.0, -f64::from(apart)], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    let e = multiply(&multiply(&rows(right), &shift), &invert(&rows(left))?);
+    let out = e.map(|row| row.map(|v| v as f32));
+    out.iter().flatten().all(|v| v.is_finite()).then_some(out)
+}
+
+/// The eye an unprojection (window position and depth to the world) looks from: where every depth
+/// of a pixel meets, its window point at infinity `(0, 0, 1, 0)` carried back.
+pub fn eye_of(unprojection: &Rows) -> Option<[f64; 3]> {
+    let m = widen(unprojection);
+    let w = m[3][2];
+    (w.abs() > 1e-12).then(|| [m[0][2] / w, m[1][2] / w, m[2][2] / w])
+}
+
+/// The unit direction of the window's x (rightwards) in the world, at mid depth.
+pub fn right_of(unprojection: &Rows) -> Option<[f64; 3]> {
+    let m = widen(unprojection);
+    let at = |x: f64| -> Option<[f64; 3]> {
+        let p: Vec<f64> = (0..4).map(|i| m[i][0] * x + m[i][1] * 0.5 + m[i][2] * 0.5 + m[i][3]).collect();
+        (p[3].abs() > 1e-12).then(|| [p[0] / p[3], p[1] / p[3], p[2] / p[3]])
+    };
+    let (a, b) = (at(0.0)?, at(1.0)?);
+    let d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+    let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    (length > 1e-12).then(|| d.map(|v| v / length))
+}
+
 /// How far `e · left` is from `right`, relative to `right`'s size.
 pub fn misfit(e: &Rows, left: &Rows, right: &Rows) -> f64 {
     disagreement(&widen(e), left, right)

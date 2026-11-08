@@ -20,6 +20,7 @@
 //!   render view turned by the head at the view builder, each eye given the headset's frustum;
 //! - [`SINGLE_PASS`]: both eyes drawn by the left eye's view, the right eye's view skipping what
 //!   is drawn (`stereo=single`; [`single_pass`]);
+//! - [`DECALS`]: with two-pass stereo, blood and bullet holes in the right eye too ([`decals`]);
 //! - [`LOOK`]: the player looks and shoots where the head points (Monaka's look, through the
 //!   command's angles, [`providers::look`]);
 //! - [`GUNS`]: each gun on its controller ([`providers::held_item`]); [`GUN`]: each shot from the
@@ -49,6 +50,7 @@
 
 mod eyes;
 mod cooking;
+pub mod decals;
 mod extras;
 mod manifest;
 #[cfg(test)]
@@ -66,6 +68,7 @@ use monaka_core::feature::Feature;
 use monaka_contract::manifest::{AIM_MOTION, AIM_MOUSE, Manifest, aim, aims};
 use monaka_core::pad::StickTurn;
 use monaka_core::options::Options;
+use monaka_core::rendering::StereoMethod;
 use monaka_core::situation::Situation;
 use monaka_hook::module::Module;
 use monaka_producer::game::{Adapter, Component, Game, Lack, Need, On, Start, place};
@@ -96,6 +99,7 @@ impl Game for Wolf {
             &PRESENT,
             &eye_site::EYES,
             &SINGLE_PASS,
+            &DECALS,
             &LOOK,
             &cooking::body_forward::MOVE_HEADING_COMPONENT,
             &GUNS,
@@ -142,6 +146,7 @@ fn eyes(start: &Start<'_, Wolf>) -> EyeSettings {
 /// The components' places, for the detours to ask whether each is on.
 pub(crate) const EYES_AT: usize = place::<Wolf>(&eye_site::EYES);
 pub(crate) const SINGLE_PASS_AT: usize = place::<Wolf>(&SINGLE_PASS);
+pub(crate) const DECALS_AT: usize = place::<Wolf>(&DECALS);
 pub(crate) const GUNS_AT: usize = place::<Wolf>(&GUNS);
 pub(crate) const GUN_AT: usize = place::<Wolf>(&GUN);
 pub(crate) const HUD_AT: usize = place::<Wolf>(&hud::HUD);
@@ -183,6 +188,23 @@ pub const SINGLE_PASS: Component<Wolf> = Component {
     give_back: single_pass::draws::give_back,
     let_go: Some(single_pass::draws::let_go),
     summary: Some(single_pass::draws::summary),
+    ..Component::NONE
+};
+
+/// Two-pass stereo's decals (`stereo=sameframe`, [`eyes::TWO_PASS_STEREO`]): in the right eye's
+/// pass each decal program given the right eye's rows to place itself by, where the engine gives
+/// the left eye's in both passes and the right eye loses its blood and bullet holes ([`decals`]).
+pub const DECALS: Component<Wolf> = Component {
+    name: "decals",
+    needs: &[Need::On(&eye_site::EYES)],
+    on: |run| {
+        let eyes = EyeSettings::from_options(run.options, run.manifest);
+        let two_pass = eyes.stereo && eyes.stereo_method == StereoMethod::SameFrame && !eyes::single_pass_on(run.options);
+        On::when(two_pass && run.shared.headset_fov, "the stereo method is not Same Frame Stereo (Two Pass) with the headset's own frustums")
+    },
+    give_back: decals::give_back,
+    let_go: Some(decals::let_go),
+    summary: Some(decals::summary),
     ..Component::NONE
 };
 

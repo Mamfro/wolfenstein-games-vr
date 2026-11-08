@@ -731,7 +731,9 @@ pub unsafe extern "system" fn view_builder(this: usize, views: usize, a: usize, 
                 _ => BUILDS.refused(build, format_args!("player {player}: fov {:?}, origin and axis {:?}", own.fov, own.origin_axis)),
             }
         }
-        setup.build.stereo_separation.set_float(&setup.exe, setup.config.engine_separation(&setup.shared, pose));
+        let separation = setup.config.engine_separation(&setup.shared, pose);
+        setup.build.stereo_separation.set_float(&setup.exe, separation);
+        crate::decals::separated(separation);
     }
     let turned = saved.any();
     *FRAME_POSE.locked() = if turned { pose } else { None };
@@ -1010,10 +1012,13 @@ pub unsafe extern "system" fn projection(fov_x: f32, fov_y: f32, near: f32, far:
             NEAR_UNITS.store(near.to_bits(), Relaxed);
             // SAFETY: the engine's own frustum maker, with the output the game passed.
             unsafe { (setup.make_frustum)(left, right, bottom, top, near, far, out) };
+            // SAFETY: the 4x4 matrix the frustum maker just wrote.
+            let matrix = mem::read::<[f32; 16]>(out as usize);
             if warping {
-                // SAFETY: the 4x4 matrix the frustum maker just wrote.
-                let matrix = mem::read::<[f32; 16]>(out as usize);
                 *FRAME_PROJECTION.locked() = matrix.map(|m| (m, near, frustum, jitter.map_or([0.0; 2], |(j, _)| j)));
+            } else if let Some(matrix) = matrix {
+                // Two-pass stereo: the decals' right eye is worked out from both eyes' projections.
+                crate::decals::projected(eye, matrix);
             }
             return;
         }

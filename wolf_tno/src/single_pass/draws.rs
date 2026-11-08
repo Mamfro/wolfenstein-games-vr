@@ -1136,7 +1136,7 @@ static SCISSOR: Original<RectFn> = Original::new();
 static SCISSOR_OPENED: AtomicBool = AtomicBool::new(false);
 
 /// Where the executable's data holds `address`.
-fn slots(exe: &Module, address: usize) -> Vec<usize> {
+pub(crate) fn slots(exe: &Module, address: usize) -> Vec<usize> {
     let Some(code) = exe.kept_code() else { return Vec::new() };
     let mut out = Vec::new();
     for section in code.sections().iter().filter(|s| !s.executable) {
